@@ -218,7 +218,7 @@ export default function HomePage() {
                     openAuthModal({
                       title: "Create an Event or Sign In",
                       subtitle:
-                        "Verify your email or +91 phone to start hosting or view your invitations.",
+                        "Continue with Google to start hosting or view your invitations.",
                     })
                   }
                   className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-semibold text-rose-900 shadow-md hover:bg-rose-50 transition"
@@ -232,7 +232,7 @@ export default function HomePage() {
                     openAuthModal({
                       title: "Guest & Family Sign In",
                       subtitle:
-                        "Verify the email or phone number from your event invitation to join the Celebration Page and Close Family room.",
+                        "Continue with Google to join your Celebration Page and authorized family spaces.",
                     })
                   }
                   className="inline-flex items-center gap-2 rounded-xl bg-white/15 border border-white/30 px-5 py-3 text-sm font-semibold text-white hover:bg-white/25 transition"
@@ -594,7 +594,7 @@ export default function HomePage() {
                 {user.onboardingCompleted ? "Edit your profile" : "Complete Your Host & Guest Profile"}
               </h2>
               <p className="text-xs text-stone-600">
-                Confirm your display name and optional phone number so your
+                Confirm your display name and profile photo so your
                 hosted events and any guest invitations link automatically.
               </p>
             </div>
@@ -644,11 +644,13 @@ export default function HomePage() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">
-                Mobile Phone Number (Optional)
+                Linked Phone Number
               </label>
               <input
                 type="tel"
-                placeholder="+91 98765 43210"
+                disabled
+                title="Phone linking requires ownership verification"
+                placeholder="Not linked"
                 value={profilePhone}
                 onChange={(e) => setProfilePhone(e.target.value)}
                 className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-sm focus:border-rose-600 focus:outline-none"

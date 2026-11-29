@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
 import { Lock, Sparkles } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
+  const [notice,setNotice] = useState("");
+  useEffect(()=>{const query = new URLSearchParams(window.location.search); if(query.has("error"))setNotice("Google sign-in was cancelled or could not be completed. Please try again."); else if(query.get("notice")==="google_oauth_unconfigured")setNotice("Google sign-in is not configured for this website yet. Please contact the organizer.");},[]);
   const { user, loading, openAuthModal } = useAuth();
 
   useEffect(() => {
@@ -28,11 +30,12 @@ export default function LoginPage() {
             Welcome to Memorica
           </h1>
           <p className="text-xs text-stone-500 leading-relaxed">
-            Verify your email or phone number to manage your event,
-            track RSVPs, or view live updates for weddings you are invited to.
+            Sign in with your Google account to manage your celebrations,
+            track RSVPs, and access your invitations.
           </p>
         </div>
 
+        {notice && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{notice}</p>}
         <button
           type="button"
           onClick={() =>

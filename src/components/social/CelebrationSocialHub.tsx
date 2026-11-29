@@ -302,7 +302,7 @@ export default function CelebrationSocialHub({
           </h1>
           <p className="text-sm text-stone-600 leading-relaxed">
             {errorMessage ||
-              "Verify the email or mobile number on your invitation to post moments, share photos, and see who is coming."}
+              "Continue with Google to access your invitation, post moments, share photos, and see who is coming."}
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-1">
             {errorCode === "AUTH_REQUIRED" && (

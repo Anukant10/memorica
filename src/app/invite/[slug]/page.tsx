@@ -723,7 +723,7 @@ function PublicWeddingInvitationContent() {
                     <div className="flex items-center gap-2 text-xs text-stone-600">
                       <Lock className="h-4 w-4 text-rose-700 shrink-0" />
                       <span>
-                        Verify your phone or email to unlock the private
+                        Continue with Google to unlock the private
                         Celebration Social Page, shared albums, and live updates
                       </span>
                     </div>
@@ -733,7 +733,7 @@ function PublicWeddingInvitationContent() {
                         openAuthModal({
                           title: "Join the Celebration Social Page",
                           subtitle:
-                            "Verify your email or +91 phone to post moments, view shared photos, and see who’s attending.",
+                            "Continue with Google to post moments, view shared photos, and see who’s attending.",
                           claimInviteToken: activeInviteToken,
                           prefillName: guestName,
                           prefillEmail: guestEmail,

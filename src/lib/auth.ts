@@ -1,7 +1,7 @@
 import { validateIdentifier } from "./contact-validation";
 import { parseEventSetup } from "./event-setup";
 import crypto from "crypto";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { prisma } from "./prisma";
 import { mapUserToDTO, normalizeEmail, normalizePhone } from "./db";
 import { UserDTO } from "./types";
@@ -18,6 +18,7 @@ export function hashToken(raw: string): string {
 }
 
 function signPayloadHmac(data: string): string {
+  if (process.env.NODE_ENV === "production" && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32 || process.env.SESSION_SECRET.startsWith("replace"))) throw new Error("A secure SESSION_SECRET is required.");
   return crypto
     .createHmac("sha256", OTP_SECRET)
     .update(data)
@@ -386,33 +387,6 @@ export async function getAuthenticatedUserFromCookies(): Promise<UserDTO | null>
             return mapUserToDTO(restoredUser);
           }
         }
-      }
-    }
-
-    // Fallback for pre-existing session tabs that supply x-wm-user-hint header
-    const headerStore = headers();
-    const userHintHeader = headerStore.get("x-wm-user-hint");
-    if (userHintHeader) {
-      const parsedUser = JSON.parse(
-        Buffer.from(userHintHeader, "base64").toString("utf-8")
-      ) as UserDTO;
-      if (parsedUser?.id && (parsedUser.email || parsedUser.phone)) {
-        const restoredUser = await ensureUserInDatabase(parsedUser);
-        if (rawToken) {
-          const tokenHash = hashToken(rawToken);
-          await prisma.session
-            .upsert({
-              where: { tokenHash },
-              create: {
-                tokenHash,
-                userId: restoredUser.id,
-                expiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24 * 30),
-              },
-              update: {},
-            })
-            .catch(() => null);
-        }
-        return mapUserToDTO(restoredUser);
       }
     }
 

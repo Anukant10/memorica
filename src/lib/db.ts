@@ -396,6 +396,8 @@ export async function upsertVerifiedUser(params: {
       usersWithPhone.find((u) => phonesMatch(u.phone, cleanPhone)) || null;
   }
 
+  if (params.googleSub && existingUser?.googleSub && existingUser.googleSub !== params.googleSub) throw new Error("This account is already linked to a different Google account.");
+
   const displayName =
     params.name?.trim() ||
     existingUser?.name ||

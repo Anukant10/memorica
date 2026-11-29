@@ -1,34 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-
+import { GOOGLE_FLOW_COOKIE, GOOGLE_FLOW_SECONDS, googleConfigured, googleRequestOrigin, googleRedirectUri, newGoogleFlow } from "@/lib/google-oauth";
 export async function GET(req: NextRequest) {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const redirectUri =
-    process.env.GOOGLE_REDIRECT_URI ||
-    `${req.nextUrl.origin}/api/auth/google/callback`;
-  const returnTo = req.nextUrl.searchParams.get("returnTo") || "/";
-  const claimInviteToken = req.nextUrl.searchParams.get("claimInviteToken") || "";
-
-  if (!clientId) {
-    return NextResponse.redirect(
-      new URL(
-        `/login?notice=google_oauth_unconfigured&returnTo=${encodeURIComponent(
-          returnTo
-        )}`,
-        req.url
-      )
-    );
-  }
-
-  const statePayload = JSON.stringify({ returnTo, claimInviteToken });
-  const encodedState = Buffer.from(statePayload, "utf-8").toString("base64url");
-
-  const googleAuthUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-  googleAuthUrl.searchParams.set("client_id", clientId);
-  googleAuthUrl.searchParams.set("redirect_uri", redirectUri);
-  googleAuthUrl.searchParams.set("response_type", "code");
-  googleAuthUrl.searchParams.set("scope", "openid email profile");
-  googleAuthUrl.searchParams.set("state", encodedState);
-  googleAuthUrl.searchParams.set("prompt", "select_account");
-
-  return NextResponse.redirect(googleAuthUrl.toString());
+  const origin = googleRequestOrigin(req);
+  if (!googleConfigured()) return NextResponse.redirect(new URL("/login?notice=google_oauth_unconfigured",origin));
+  try {
+    const {flow,cookie,challenge} = newGoogleFlow(req.nextUrl.searchParams.get("returnTo") || "/",req.nextUrl.searchParams.get("claimInviteToken") || "");
+    const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+    url.search = new URLSearchParams({client_id:process.env.GOOGLE_CLIENT_ID!,redirect_uri:googleRedirectUri(origin),response_type:"code",scope:"openid email profile",state:flow.state,code_challenge:challenge,code_challenge_method:"S256",prompt:"select_account"}).toString();
+    const response = NextResponse.redirect(url);
+    response.cookies.set(GOOGLE_FLOW_COOKIE,cookie,{httpOnly:true,secure:req.nextUrl.protocol === "https:",sameSite:"lax",path:"/api/auth/google",maxAge:GOOGLE_FLOW_SECONDS});
+    response.headers.set("Cache-Control","no-store");
+    return response;
+  } catch { return NextResponse.redirect(new URL("/login?notice=google_oauth_unconfigured",origin)); }
 }

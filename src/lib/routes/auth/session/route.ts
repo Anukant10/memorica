@@ -1,3 +1,4 @@
+import { googleConfigured } from "@/lib/google-oauth";
 import { validPhone } from "@/lib/contact-validation";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
@@ -8,7 +9,6 @@ import {
   OTP_CHALLENGE_COOKIE_NAME,
   revokeCurrentSession,
   SESSION_COOKIE_NAME,
-  verifyOtpChallenge,
   WEDDINGS_BACKUP_COOKIE_NAME,
 } from "@/lib/auth";
 import {
@@ -19,7 +19,6 @@ import {
   normalizePhone,
   phonesMatch,
   trackAnalyticsEvent,
-  upsertVerifiedUser,
 } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
 
@@ -148,9 +147,7 @@ async function buildUserDashboardSummary(userId: string) {
     user: mapUserToDTO(user),
     hostedWeddings,
     invitedWeddings,
-    googleOAuthConfigured: Boolean(
-      process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
-    ),
+    googleOAuthConfigured: googleConfigured(),
   };
 }
 
@@ -161,9 +158,7 @@ export async function GET() {
       user: null,
       hostedWeddings: [],
       invitedWeddings: [],
-      googleOAuthConfigured: Boolean(
-        process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
-      ),
+      googleOAuthConfigured: googleConfigured(),
     });
   }
 
@@ -189,118 +184,8 @@ export async function GET() {
  * Authenticates a user via verified OTP code OR Google ID Token,
  * creates a database-backed session, and links matching guest records.
  */
-export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json();
-    const {
-      method,
-      identifier,
-      channel,
-      code,
-      name,
-      phone,
-      googleIdToken,
-      claimInviteToken,
-    } = body as {
-      method?: "otp" | "google_id_token";
-      identifier?: string;
-      channel?: "email" | "phone";
-      code?: string;
-      name?: string;
-      phone?: string;
-      googleIdToken?: string;
-      claimInviteToken?: string;
-    };
-
-    let verifiedEmail: string | null = null;
-    let verifiedPhone: string | null = null;
-    let verifiedName = name?.trim() || "";
-    let googleSub: string | null = null;
-    let avatarUrl: string | null = null;
-
-    if (method === "google_id_token" && googleIdToken) {
-      const tokenRes = await fetch(
-        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(
-          googleIdToken
-        )}`
-      );
-      if (!tokenRes.ok) {
-        throw new Error("Invalid Google ID token.");
-      }
-      const payload = await tokenRes.json();
-      verifiedEmail = payload.email;
-      verifiedName = payload.name || verifiedName;
-      googleSub = payload.sub;
-      avatarUrl = payload.picture;
-    } else {
-      // Standard OTP Verification flow
-      if (!identifier || !code) {
-        return NextResponse.json(
-          { error: "Verification code and email/phone are required." },
-          { status: 400 }
-        );
-      }
-
-      const selectedChannel =
-        channel || (identifier.includes("@") ? "email" : "phone");
-
-      const { verifiedIdentifier } = await verifyOtpChallenge({
-        identifier,
-        channel: selectedChannel,
-        code,
-      });
-
-      if (selectedChannel === "email") {
-        verifiedEmail = verifiedIdentifier;
-        if (phone && !validPhone(phone)) throw new Error("Enter a valid phone number with country code.");
-        verifiedPhone = normalizePhone(phone);
-      } else {
-        verifiedPhone = verifiedIdentifier;
-      }
-    }
-
-    const { user, newlyLinkedWeddings } = await upsertVerifiedUser({
-      name: verifiedName,
-      email: verifiedEmail,
-      phone: verifiedPhone,
-      googleSub,
-      avatarUrl,
-      claimInviteToken,
-    });
-
-    const { rawToken, expiresAt } = await createDatabaseSession(user.id);
-    const summary = await buildUserDashboardSummary(user.id);
-    const backupValue = await buildWeddingsBackupCookieValue(user.id);
-
-    const res = NextResponse.json({
-      ...summary,
-      newlyLinkedWeddings,
-    });
-
-    res.cookies.set(SESSION_COOKIE_NAME, rawToken, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      expires: expiresAt,
-    });
-    res.cookies.delete(OTP_CHALLENGE_COOKIE_NAME);
-    if (backupValue) {
-      res.cookies.set(WEDDINGS_BACKUP_COOKIE_NAME, backupValue, {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        path: "/",
-        expires: expiresAt,
-      });
-    }
-
-    return res;
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Authentication failed.";
-    return NextResponse.json({ error: message }, { status: 400 });
-  }
+export async function POST(_req: Request) {
+  return NextResponse.json({error:"Code and phone sign-in have been removed. Continue with Google.",signInUrl:"/api/auth/google"},{status:410});
 }
 
 export async function PATCH(req: NextRequest) {
@@ -328,6 +213,8 @@ export async function PATCH(req: NextRequest) {
     if (phone && !validPhone(phone)) throw new Error("Enter a valid phone number with its country code.");
     const cleanPhone =
       phone !== undefined ? normalizePhone(phone) : existing.phone;
+
+    if (cleanPhone !== existing.phone) return NextResponse.json({error:"Phone linking is unavailable until phone ownership verification is configured."},{status:400});
 
     // Check if phone is already used by another user
     if (cleanPhone && cleanPhone !== existing.phone) {

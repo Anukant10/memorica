@@ -1,15 +1,12 @@
 import { googleConfigured } from "@/lib/google-oauth";
 import { validPhone } from "@/lib/contact-validation";
-import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import {
-  buildWeddingsBackupCookieValue,
   createDatabaseSession,
   getAuthenticatedUserFromCookies,
   OTP_CHALLENGE_COOKIE_NAME,
   revokeCurrentSession,
   SESSION_COOKIE_NAME,
-  WEDDINGS_BACKUP_COOKIE_NAME,
 } from "@/lib/auth";
 import {
   emailsMatch,
@@ -165,18 +162,6 @@ export async function GET() {
   const summary = await buildUserDashboardSummary(user.id);
   const res = NextResponse.json(summary);
 
-  const existingToken = cookies().get(SESSION_COOKIE_NAME)?.value || "";
-  if (existingToken.split(".").length !== 3) {
-    const { rawToken, expiresAt } = await createDatabaseSession(user.id);
-    res.cookies.set(SESSION_COOKIE_NAME, rawToken, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      expires: expiresAt,
-    });
-  }
-
   return res;
 }
 
@@ -266,7 +251,6 @@ export async function PATCH(req: NextRequest) {
     }
 
     const { rawToken, expiresAt } = await createDatabaseSession(updatedUser.id);
-    const backupValue = await buildWeddingsBackupCookieValue(updatedUser.id);
     const summary = await buildUserDashboardSummary(updatedUser.id);
     const res = NextResponse.json(summary);
 
@@ -277,15 +261,6 @@ export async function PATCH(req: NextRequest) {
       path: "/",
       expires: expiresAt,
     });
-    if (backupValue) {
-      res.cookies.set(WEDDINGS_BACKUP_COOKIE_NAME, backupValue, {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        path: "/",
-        expires: expiresAt,
-      });
-    }
 
     return res;
   } catch (err) {
@@ -299,7 +274,7 @@ export async function DELETE() {
   await revokeCurrentSession();
   const res = NextResponse.json({ ok: true });
   res.cookies.delete(SESSION_COOKIE_NAME);
-  res.cookies.delete(WEDDINGS_BACKUP_COOKIE_NAME);
+  res.cookies.delete("wm_weddings_backup");
   return res;
 }
 

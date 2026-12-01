@@ -1,14 +1,12 @@
 import { validateIdentifier } from "./contact-validation";
-import { parseEventSetup } from "./event-setup";
 import crypto from "crypto";
 import { cookies } from "next/headers";
 import { prisma } from "./prisma";
-import { mapUserToDTO, normalizeEmail, normalizePhone } from "./db";
+import { mapUserToDTO } from "./db";
 import { UserDTO } from "./types";
 
 export const SESSION_COOKIE_NAME = "wm_prod_session";
 export const OTP_CHALLENGE_COOKIE_NAME = "wm_otp_challenge";
-export const WEDDINGS_BACKUP_COOKIE_NAME = "wm_weddings_backup";
 
 const OTP_SECRET =
   process.env.SESSION_SECRET || "prod_wedding_memories_v2_hmac_secret_key";
@@ -39,361 +37,32 @@ function hashOtpCode(identifier: string, code: string): string {
     .digest("hex");
 }
 
-interface SignedSessionPayload {
-  sid: string;
-  user: UserDTO;
-  exp: number;
-}
-
-async function ensureUserInDatabase(userDto: UserDTO) {
-  let existing = await prisma.user.findUnique({ where: { id: userDto.id } });
-  if (existing) return existing;
-
-  const cleanEmail = normalizeEmail(userDto.email);
-  const cleanPhone = normalizePhone(userDto.phone);
-
-  if (cleanEmail) {
-    existing = await prisma.user.findUnique({ where: { email: cleanEmail } });
-    if (existing) return existing;
-  }
-  if (cleanPhone) {
-    existing = await prisma.user.findUnique({ where: { phone: cleanPhone } });
-    if (existing) return existing;
-  }
-
-  return prisma.user.create({
-    data: {
-      id: userDto.id,
-      name: userDto.name || "Host",
-      email: cleanEmail,
-      phone: cleanPhone,
-      avatarUrl: userDto.avatarUrl || null,
-      googleSub: userDto.googleSub || null,
-      accountStatus: userDto.accountStatus || "verified",
-      onboardingCompleted: Boolean(userDto.onboardingCompleted),
-    },
-  });
-}
-
-interface BackupWeddingRecord {
-  id: string;
-  slug: string;
-  ownerUserId: string;
-  eventType: string;
-  otherEventType: string;
-  moodTheme?: string;
-  setupDetails?: string;
-  setupFull?: boolean;
-  eventTitle: string;
-  coupleNames: string;
-  date: string;
-  endDate: string | null;
-  venue: string;
-  description: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-function signBackupPayload(user: UserDTO, weddings: BackupWeddingRecord[]): string {
-  const payloadB64 = Buffer.from(
-    JSON.stringify({ user, weddings }),
-    "utf-8"
-  ).toString("base64url");
-  const sig = signPayloadHmac(payloadB64);
-  return `${payloadB64}.${sig}`;
-}
-
-function compactSetupDetailsJson(raw: string): string {
-  const parsed = parseEventSetup(raw);
-  return JSON.stringify({
-    groomName: parsed.groomName,
-    brideName: parsed.brideName,
-  });
-}
-
-export async function hydrateBackupWeddingsFromCookie(): Promise<void> {
-  try {
-    const cookieStore = cookies();
-    const rawBackup = cookieStore.get(WEDDINGS_BACKUP_COOKIE_NAME)?.value;
-    if (!rawBackup) return;
-
-    const parts = rawBackup.split(".");
-    if (parts.length !== 2) return;
-    const [payloadB64, sig] = parts;
-    if (!verifyPayloadHmac(payloadB64, sig)) return;
-
-    const parsed = JSON.parse(
-      Buffer.from(payloadB64, "base64url").toString("utf-8")
-    ) as {
-      user: UserDTO;
-      weddings: BackupWeddingRecord[];
-    };
-
-    if (!parsed?.user?.id || !Array.isArray(parsed.weddings)) return;
-
-    const dbUser = await ensureUserInDatabase(parsed.user);
-
-    for (const w of parsed.weddings) {
-      if (!w.id || !w.slug) continue;
-      const incomingCreatedAt = w.createdAt ? new Date(w.createdAt) : null;
-      const incomingUpdatedAt = w.updatedAt ? new Date(w.updatedAt) : null;
-      const validCreated = Boolean(
-        incomingCreatedAt && Number.isFinite(incomingCreatedAt.getTime())
-      );
-      const validUpdated = Boolean(
-        incomingUpdatedAt && Number.isFinite(incomingUpdatedAt.getTime())
-      );
-
-      const existingWedding = await prisma.wedding.findFirst({
-        where: { OR: [{ id: w.id }, { slug: w.slug }] },
-      });
-      if (!existingWedding) {
-        const setupDetails =
-          typeof w.setupDetails === "string"
-            ? JSON.stringify(parseEventSetup(w.setupDetails))
-            : "{}";
-        await prisma.wedding.create({
-          data: {
-            id: w.id,
-            slug: w.slug,
-            ownerUserId: dbUser.id,
-            eventType: w.eventType || "Wedding",
-            otherEventType: w.otherEventType || "",
-            moodTheme: w.moodTheme || "emerald",
-            setupDetails,
-            eventTitle: w.eventTitle,
-            coupleNames: w.coupleNames,
-            date: new Date(w.date),
-            endDate: w.endDate ? new Date(w.endDate) : null,
-            venue: w.venue,
-            description: w.description || null,
-            ...(validCreated && incomingCreatedAt ? { createdAt: incomingCreatedAt } : {}),
-            ...(validUpdated && incomingUpdatedAt ? { updatedAt: incomingUpdatedAt } : {}),
-          },
-        });
-        await prisma.eventMembership
-          .upsert({
-            where: {
-              weddingId_userId: {
-                weddingId: w.id,
-                userId: dbUser.id,
-              },
-            },
-            create: {
-              weddingId: w.id,
-              userId: dbUser.id,
-              role: "host",
-              membershipStatus: "active",
-            },
-            update: {
-              role: "host",
-              membershipStatus: "active",
-            },
-          })
-          .catch(() => null);
-      } else if (
-        existingWedding.ownerUserId === dbUser.id &&
-        validUpdated &&
-        incomingUpdatedAt &&
-        incomingUpdatedAt.getTime() > existingWedding.updatedAt.getTime()
-      ) {
-        let setupDetails = existingWedding.setupDetails;
-        if (typeof w.setupDetails === "string") {
-          const incomingSetup = parseEventSetup(w.setupDetails);
-          if (w.setupFull) {
-            setupDetails = JSON.stringify(incomingSetup);
-          } else {
-            const currentSetup = parseEventSetup(existingWedding.setupDetails);
-            currentSetup.groomName = incomingSetup.groomName;
-            currentSetup.brideName = incomingSetup.brideName;
-            setupDetails = JSON.stringify(currentSetup);
-          }
-        }
-        await prisma.wedding.update({
-          where: { id: existingWedding.id },
-          data: {
-            eventType: w.eventType || existingWedding.eventType,
-            otherEventType: w.otherEventType ?? existingWedding.otherEventType,
-            moodTheme: w.moodTheme || existingWedding.moodTheme,
-            setupDetails,
-            eventTitle: w.eventTitle,
-            coupleNames: w.coupleNames,
-            date: new Date(w.date),
-            endDate: w.endDate ? new Date(w.endDate) : null,
-            venue: w.venue,
-            description: w.description ?? existingWedding.description,
-            updatedAt: incomingUpdatedAt,
-          },
-        });
-      }
-    }
-  } catch {
-    // Ignore backup cookie hydration errors
-  }
-}
-
-export async function buildWeddingsBackupCookieValue(
-  userId: string
-): Promise<string | null> {
-  try {
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) return null;
-    const rows = await prisma.wedding.findMany({
-      where: { ownerUserId: user.id },
-      orderBy: { updatedAt: "desc" },
-      take: 6,
-    });
-    const userDto = mapUserToDTO(user);
-    const baseRecords: BackupWeddingRecord[] = rows.map((w) => ({
-      id: w.id,
-      slug: w.slug,
-      ownerUserId: w.ownerUserId,
-      eventType: w.eventType,
-      otherEventType: w.otherEventType,
-      moodTheme: w.moodTheme,
-      setupDetails: w.setupDetails,
-      setupFull: true,
-      eventTitle: w.eventTitle,
-      coupleNames: w.coupleNames,
-      date: w.date.toISOString(),
-      endDate: w.endDate ? w.endDate.toISOString() : null,
-      venue: w.venue,
-      description: w.description,
-      createdAt: w.createdAt.toISOString(),
-      updatedAt: w.updatedAt.toISOString(),
-    }));
-
-    // Keep signed cookie well under the 4096-byte browser cookie limit.
-    const MAX_COOKIE_BYTES = 3600;
-    const candidates: BackupWeddingRecord[][] = [
-      baseRecords,
-      baseRecords.map((r, i) =>
-        i === 0 ? r : { ...r, setupDetails: compactSetupDetailsJson(r.setupDetails || "{}"), setupFull: false }
-      ),
-      baseRecords.map((r) => ({
-        ...r,
-        setupDetails: compactSetupDetailsJson(r.setupDetails || "{}"),
-        setupFull: false,
-      })),
-    ];
-    for (let count = baseRecords.length; count >= 1; count--) {
-      candidates.push(
-        baseRecords.slice(0, count).map((r) => ({
-          ...r,
-          setupDetails: compactSetupDetailsJson(r.setupDetails || "{}"),
-          setupFull: false,
-        }))
-      );
-    }
-    candidates.push(
-      baseRecords.map(({ setupDetails: _sd, setupFull: _sf, ...rest }) => rest)
-    );
-
-    for (const candidate of candidates) {
-      const signed = signBackupPayload(userDto, candidate);
-      if (signed.length <= MAX_COOKIE_BYTES) return signed;
-    }
-    return signBackupPayload(userDto, []);
-  } catch {
-    return null;
-  }
-}
-
 export async function createDatabaseSession(userId: string): Promise<{
   rawToken: string;
   expiresAt: Date;
 }> {
-  const sid = crypto.randomBytes(16).toString("base64url");
-  const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30); // 30 days
-
-  const userRecord = await prisma.user.findUnique({ where: { id: userId } });
-  let rawToken = sid;
-
-  if (userRecord) {
-    const payload: SignedSessionPayload = {
-      sid,
-      user: mapUserToDTO(userRecord),
-      exp: expiresAt.getTime(),
-    };
-    const payloadB64 = Buffer.from(JSON.stringify(payload), "utf-8").toString(
-      "base64url"
-    );
-    const sig = signPayloadHmac(`${sid}.${payloadB64}`);
-    rawToken = `${sid}.${payloadB64}.${sig}`;
-  }
-
-  const tokenHash = hashToken(rawToken);
-
+  const rawToken = crypto.randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30);
   await prisma.session.create({
-    data: {
-      tokenHash,
-      userId,
-      expiresAt,
-    },
+    data: { tokenHash: hashToken(rawToken), userId, expiresAt },
   });
-
   return { rawToken, expiresAt };
 }
 
 export async function getAuthenticatedUserFromCookies(): Promise<UserDTO | null> {
-  try {
-    await hydrateBackupWeddingsFromCookie();
+  const rawToken = cookies().get(SESSION_COOKIE_NAME)?.value;
+  if (!rawToken) return null;
 
-    const cookieStore = cookies();
-    const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-
-    if (rawToken) {
-      const tokenHash = hashToken(rawToken);
-      const session = await prisma.session.findUnique({
-        where: { tokenHash },
-        include: { user: true },
-      });
-
-      if (session) {
-        if (session.expiresAt.getTime() < Date.now()) {
-          await prisma.session
-            .delete({ where: { id: session.id } })
-            .catch(() => null);
-          return null;
-        }
-        return mapUserToDTO(session.user);
-      }
-
-      // Self-healing fallback for signed session cookies across serverless instances/cold starts
-      const parts = rawToken.split(".");
-      if (parts.length === 3) {
-        const [sid, payloadB64, sig] = parts;
-        if (verifyPayloadHmac(`${sid}.${payloadB64}`, sig)) {
-          const parsed = JSON.parse(
-            Buffer.from(payloadB64, "base64url").toString("utf-8")
-          ) as SignedSessionPayload;
-
-          if (parsed.exp > Date.now() && parsed.user?.id) {
-            const restoredUser = await ensureUserInDatabase(parsed.user);
-            await prisma.session
-              .upsert({
-                where: { tokenHash },
-                create: {
-                  tokenHash,
-                  userId: restoredUser.id,
-                  expiresAt: new Date(parsed.exp),
-                },
-                update: {
-                  expiresAt: new Date(parsed.exp),
-                },
-              })
-              .catch(() => null);
-
-            return mapUserToDTO(restoredUser);
-          }
-        }
-      }
-    }
-
-    return null;
-  } catch {
+  const session = await prisma.session.findUnique({
+    where: { tokenHash: hashToken(rawToken) },
+    include: { user: true },
+  });
+  if (!session) return null;
+  if (session.expiresAt.getTime() <= Date.now()) {
+    await prisma.session.deleteMany({ where: { id: session.id } });
     return null;
   }
+  return mapUserToDTO(session.user);
 }
 
 export async function revokeCurrentSession(): Promise<void> {

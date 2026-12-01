@@ -2,7 +2,6 @@ import { missingEventDetails, invitationOptions } from "@/lib/event-setup";
 import { NextRequest, NextResponse } from "next/server";
 import {
   getAuthenticatedUserFromCookies,
-  hydrateBackupWeddingsFromCookie,
 } from "@/lib/auth";
 import {
   getWeddingAccess,
@@ -18,8 +17,6 @@ export async function GET(
   req: NextRequest,
   { params }: { params: { slug: string } }
 ) {
-  await hydrateBackupWeddingsFromCookie();
-
   const wedding = await prisma.wedding.findFirst({
     where: {
       OR: [{ slug: params.slug }, { id: params.slug }],

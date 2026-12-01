@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  buildWeddingsBackupCookieValue,
   getAuthenticatedUserFromCookies,
-  WEDDINGS_BACKUP_COOKIE_NAME,
 } from "@/lib/auth";
 import {
   getWeddingAccess,
@@ -124,17 +122,7 @@ export async function PATCH(
   try {
     const body = await req.json();
     const updated = await updateWedding(access.wedding.id, user.id, body);
-    const backupValue = await buildWeddingsBackupCookieValue(user.id);
     const res = NextResponse.json({ wedding: updated });
-    if (backupValue) {
-      res.cookies.set(WEDDINGS_BACKUP_COOKIE_NAME, backupValue, {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        path: "/",
-        maxAge: 60 * 60 * 24 * 30,
-      });
-    }
     return res;
   } catch (err) {
     const message =
@@ -167,16 +155,6 @@ export async function DELETE(
     where: { id: access.wedding.id },
   });
 
-  const backupValue = await buildWeddingsBackupCookieValue(user.id);
   const res = NextResponse.json({ ok: true });
-  if (backupValue) {
-    res.cookies.set(WEDDINGS_BACKUP_COOKIE_NAME, backupValue, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 30,
-    });
-  }
   return res;
 }

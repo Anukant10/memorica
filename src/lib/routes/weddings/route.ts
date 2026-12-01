@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  buildWeddingsBackupCookieValue,
   createDatabaseSession,
   getAuthenticatedUserFromCookies,
   SESSION_COOKIE_NAME,
-  WEDDINGS_BACKUP_COOKIE_NAME,
 } from "@/lib/auth";
 import { createWedding, mapWeddingToDTO } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
@@ -63,7 +61,6 @@ export async function POST(req: NextRequest) {
     });
 
     const { rawToken, expiresAt } = await createDatabaseSession(user.id);
-    const backupValue = await buildWeddingsBackupCookieValue(user.id);
 
     const res = NextResponse.json({ wedding }, { status: 201 });
     res.cookies.set(SESSION_COOKIE_NAME, rawToken, {
@@ -73,15 +70,6 @@ export async function POST(req: NextRequest) {
       path: "/",
       expires: expiresAt,
     });
-    if (backupValue) {
-      res.cookies.set(WEDDINGS_BACKUP_COOKIE_NAME, backupValue, {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        path: "/",
-        expires: expiresAt,
-      });
-    }
 
     return res;
   } catch (err) {

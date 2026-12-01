@@ -1,13 +1,12 @@
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
 const { createRequire } = require("node:module");
 const { NextRequest } = require("next/server");
 
-const TEST_DB_PATH = `/tmp/memorica_media_upload_test_${process.pid}.db`;
-process.env.DATABASE_URL = `file:${TEST_DB_PATH}`;
+const { testDatabase } = require("./helpers/database.cjs");
+const database = testDatabase("media");
 
 const moduleCache = new Map();
 const SRC_DIR = path.resolve("src");
@@ -65,12 +64,6 @@ function loadTs(file, stubs = {}) {
   return mod.exports;
 }
 
-function cleanupDb() {
-  for (const suffix of ["", "-journal", "-wal", "-shm"]) {
-    const p = `${TEST_DB_PATH}${suffix}`;
-    if (fs.existsSync(p)) fs.unlinkSync(p);
-  }
-}
 
 function makeUploadRequest(weddingId, bytes, fileName, claimedMime, scope) {
   const form = new FormData();
@@ -87,15 +80,7 @@ function makeUploadRequest(weddingId, bytes, fileName, claimedMime, scope) {
 }
 
 (async () => {
-  cleanupDb();
-  execFileSync(
-    path.resolve("node_modules/.bin/prisma"),
-    ["db", "push", "--skip-generate", "--accept-data-loss"],
-    {
-      env: { ...process.env, DATABASE_URL: `file:${TEST_DB_PATH}` },
-      stdio: "pipe",
-    }
-  );
+  database.setup();
 
   const authStub = {
     getAuthenticatedUserFromCookies: async () => activeAuthUser,
@@ -249,10 +234,9 @@ function makeUploadRequest(weddingId, bytes, fileName, claimedMime, scope) {
     );
   } finally {
     await prisma.$disconnect();
-    cleanupDb();
+    await database.cleanup();
   }
 })().catch((err) => {
   console.error(err);
-  cleanupDb();
   process.exit(1);
 });

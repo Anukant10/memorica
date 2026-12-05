@@ -2,6 +2,7 @@ import * as media from "@/lib/routes/media/route";
 import { NextRequest, NextResponse } from "next/server";
 import * as authOtp from "@/lib/routes/auth/otp/route";
 import * as authSession from "@/lib/routes/auth/session/route";
+import * as authConfig from "@/lib/routes/auth/config/route";
 import * as authGoogle from "@/lib/routes/auth/google/route";
 import * as authGoogleCallback from "@/lib/routes/auth/google/callback/route";
 import * as weddingsRoot from "@/lib/routes/weddings/route";
@@ -18,6 +19,8 @@ async function dispatch(
   segments: string[]
 ) {
   const [p0, p1, p2] = segments;
+
+  if (p0 === "auth" && p1 === "config" && segments.length === 2 && method === "GET") return authConfig.GET(req);
 
   if (p0 === "media" && p1 && segments.length === 2 && method === "GET") return media.read(p1);
   if (p0 === "weddings" && p1 && p2 === "media" && segments.length === 3 && method === "POST") return media.upload(req, p1);

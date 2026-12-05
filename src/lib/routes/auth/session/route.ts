@@ -148,7 +148,7 @@ async function buildUserDashboardSummary(userId: string) {
   };
 }
 
-export async function GET() {
+async function loadSession() {
   const user = await getAuthenticatedUserFromCookies();
   if (!user) {
     return NextResponse.json({
@@ -163,6 +163,19 @@ export async function GET() {
   const res = NextResponse.json(summary);
 
   return res;
+}
+
+export async function GET() {
+  try {
+    return await loadSession();
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error &&
+      typeof error.code === "string" && /^P\d{4}$/.test(error.code) ? error.code : "unavailable";
+    console.error("[Memorica auth] Account status unavailable.", { code });
+    return NextResponse.json({ error: "We couldn’t load your account. Please try again." }, {
+      status: 503, headers: { "Cache-Control": "no-store" },
+    });
+  }
 }
 
 /**

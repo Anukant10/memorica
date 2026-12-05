@@ -7,37 +7,11 @@ import React, {
   useEffect,
   useState,
 } from "react";
-import {
-  UserDTO,
-  WeddingDTO,
-  RsvpStatus,
-  encodeUserHintHeader,
-} from "@/lib/types";
-import { CheckCircle2, Chrome, Lock, X } from "lucide-react";
-
-export interface HostedWeddingSummary extends WeddingDTO {
-  myRole?: "owner" | "co_admin";
-  stats: {
-    totalGuests: number;
-    invitedCount?: number;
-    remainingCount?: number;
-    yesCount: number;
-    noCount: number;
-    maybeCount: number;
-    pendingCount: number;
-    registeredGuests: number;
-    conflictCount: number;
-    updatesCount: number;
-  };
-}
-
-export interface InvitedWeddingSummary extends WeddingDTO {
-  myRole?: "close_family" | "guest";
-  canAccessFamily?: boolean;
-  myRsvpStatus: RsvpStatus;
-  myInviteToken?: string;
-  updatesCount: number;
-}
+import { UserDTO } from "@/lib/types";
+import { loadAuthStatus, HostedWeddingSummary, InvitedWeddingSummary } from "@/lib/auth-status";
+export type { HostedWeddingSummary, InvitedWeddingSummary } from "@/lib/auth-status";
+import { GoogleSignIn } from "@/components/auth/GoogleSignIn";
+import { CheckCircle2, Lock, X } from "lucide-react";
 
 export interface AuthModalOptions {
   title?: string;
@@ -54,7 +28,7 @@ interface AuthContextValue {
   hostedWeddings: HostedWeddingSummary[];
   invitedWeddings: InvitedWeddingSummary[];
   loading: boolean;
-  googleOAuthConfigured: boolean;
+  googleOAuthConfigured: boolean | null;
   refreshAuth: () => Promise<void>;
   signOut: () => Promise<void>;
   openAuthModal: (options?: AuthModalOptions) => void;
@@ -71,49 +45,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [invitedWeddings, setInvitedWeddings] = useState<
     InvitedWeddingSummary[]
   >([]);
-  const [googleOAuthConfigured, setGoogleOAuthConfigured] = useState(false);
+  const [googleOAuthConfigured, setGoogleOAuthConfigured] = useState<boolean | null>(null);
+  const [authError, setAuthError] = useState("");
   const [loading, setLoading] = useState(true);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalOptions, setModalOptions] = useState<AuthModalOptions>({});
 
   const refreshAuth = useCallback(async () => {
+    setLoading(true);
+    setAuthError("");
     try {
-      let cachedUser: UserDTO | null = null;
-      if (typeof window !== "undefined") {
+      const status = await loadAuthStatus();
+      setGoogleOAuthConfigured(status.googleOAuthConfigured);
+      if (status.session) {
+        const data = status.session;
+        setUser(data.user);
+        setHostedWeddings(data.hostedWeddings);
+        setInvitedWeddings(data.invitedWeddings);
         try {
-          const raw = window.localStorage.getItem("wm_cached_user");
-          if (raw) cachedUser = JSON.parse(raw);
-        } catch {
-          cachedUser = null;
-        }
+          if (data.user) window.localStorage.setItem("wm_cached_user", JSON.stringify(data.user));
+          else window.localStorage.removeItem("wm_cached_user");
+        } catch { /* Storage restrictions must not prevent sign-in. */ }
+      } else {
+        setUser(null);
+        setHostedWeddings([]);
+        setInvitedWeddings([]);
+        setAuthError("We couldn’t load your account. Please try again.");
       }
-      const res = await fetch("/api/auth/session", {
-        cache: "no-store",
-        credentials: "same-origin",
-        headers: {
-          ...encodeUserHintHeader(cachedUser),
-        },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setUser(data.user || null);
-        if (typeof window !== "undefined") {
-          if (data.user) {
-            window.localStorage.setItem(
-              "wm_cached_user",
-              JSON.stringify(data.user)
-            );
-          } else {
-            window.localStorage.removeItem("wm_cached_user");
-          }
-        }
-        setHostedWeddings(data.hostedWeddings || []);
-        setInvitedWeddings(data.invitedWeddings || []);
-        setGoogleOAuthConfigured(Boolean(data.googleOAuthConfigured));
-      }
-    } catch (e) {
-      console.error("Failed to fetch session:", e);
     } finally {
       setLoading(false);
     }
@@ -193,7 +152,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
-            {googleOAuthConfigured ? <a href={`/api/auth/google?returnTo=${encodeURIComponent(typeof window !== "undefined" ? window.location.pathname + window.location.search : "/")}&claimInviteToken=${encodeURIComponent(modalOptions.claimInviteToken || "")}`} className="w-full min-h-12 flex items-center justify-center gap-3 rounded-xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-800 shadow-sm hover:bg-stone-50"><Chrome className="h-5 w-5 text-emerald-700"/>Continue with Google</a> : <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Google sign-in is being set up. Please try again once the organizer has completed the configuration.</p>}
+            <GoogleSignIn
+              configured={googleOAuthConfigured}
+              loading={loading}
+              accountError={authError}
+              href={`/api/auth/google?returnTo=${encodeURIComponent(typeof window !== "undefined" ? window.location.pathname + window.location.search : "/")}&claimInviteToken=${encodeURIComponent(modalOptions.claimInviteToken || "")}`}
+              onRetry={() => void refreshAuth()}
+            />
             <p className="text-xs text-stone-500">Choose your Google account to continue. Memorica never sees your Google password.</p>
 
             <div className="flex items-center justify-center gap-1.5 pt-2 border-t border-stone-100 text-[11px] text-stone-400">

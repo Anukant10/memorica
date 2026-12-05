@@ -18,16 +18,20 @@ to PostgreSQL; deploy this schema and regenerate the client too.
    would skip client generation and database migrations.
 4. Deploy the updated repository. The build applies
    `prisma/migrations/20261202000000_initial_postgresql` with `prisma migrate deploy`
-   before Next.js builds. Failed migrations fail the deployment; there is no
-   fallback to an empty SQLite file.
+   before Next.js builds. It also verifies the schema through the application's
+   `DATABASE_URL`, catching a migration connection that points at a different
+   database or schema. Failed verification fails deployment.
 5. Confirm the migration is applied in the build log, then retry Google sign-in.
    The first successful login creates the Google-linked user and hashed session
    in PostgreSQL. Repeat logins reuse that user ID.
 
 The initial migration creates the current tables, indexes and foreign keys; it
 does not reset or drop any existing table. Re-running it is safe after Prisma
-records the completed migration. On a database with existing unmanaged tables,
-stop and assess/baseline the existing schema instead of resetting the database.
+records the completed migration. If the initial SQL was executed manually, the
+build handles Prisma's P3005 only when there is exactly one initial migration
+and a complete schema comparison reports no differences. It then records that
+migration as applied. Partial or different schemas are never automatically
+baselined, reset, or repaired; inspect the reported differences first.
 
 ## Existing SQLite data
 
@@ -56,6 +60,7 @@ The integration tests require a separate PostgreSQL test database:
 ```sh
 export TEST_DATABASE_URL='postgresql://test_user:test_password@127.0.0.1:5432/memorica_test'
 node tests/postgresql.cjs
+node tests/migration-deploy.cjs
 node tests/memorica-platform.cjs
 node tests/media-upload.cjs
 ```
@@ -64,3 +69,11 @@ Tests apply real migrations in unique `memorica_test_*` schemas and remove only
 those schemas. They never use the application's `DATABASE_URL`. Google responses
 are mocked; the login test performs actual PostgreSQL user/session writes and
 checks migration re-runs, account reuse, revocation and expiry.
+
+## Google sign-in readiness
+
+`GET /api/auth/config` reports only whether Google sign-in is configured for the
+request origin and does not access the database. The sign-in UI keeps unknown,
+configured, and unconfigured states separate. Account-loading failures show a
+retry message and cannot turn configured Google sign-in into a setup warning.
+`node tests/auth-status.cjs` covers these failures and the rendered sign-in states.

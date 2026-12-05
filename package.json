@@ -4,11 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && node scripts/migrate-deploy.cjs && next build",
+    "build": "prisma generate && node scripts/prepare-sqlite.cjs && next build",
     "start": "next start",
     "lint": "next lint",
-    "db:migrate": "node scripts/migrate-deploy.cjs",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "db:push": "prisma db push"
   },
   "dependencies": {
     "@prisma/client": "5.22.0",

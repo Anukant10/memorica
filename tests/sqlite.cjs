@@ -3,17 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
 const { NextRequest } = require("next/server");
-const { migrationDatabaseUrl } = require("../scripts/migrate-deploy.cjs");
 const { testDatabase } = require("./helpers/database.cjs");
-
-const runtimeUrl = "postgresql://test:private@localhost/memorica";
-assert.equal(migrationDatabaseUrl({ DATABASE_URL: runtimeUrl }), runtimeUrl);
-for (const key of ["DIRECT_URL", "DATABASE_URL_UNPOOLED", "POSTGRES_URL_NON_POOLING"]) {
-  assert.equal(migrationDatabaseUrl({ DATABASE_URL: runtimeUrl, [key]: `${runtimeUrl}_direct` }), `${runtimeUrl}_direct`);
-}
-for (const env of [{}, { DATABASE_URL: "file:./dev.db" }, { DATABASE_URL: runtimeUrl, DIRECT_URL: "file:./dev.db" }]) {
-  assert.throws(() => migrationDatabaseUrl(env), /PostgreSQL/);
-}
 
 const database = testDatabase("login");
 const cache = new Map();
@@ -41,17 +31,17 @@ function load(file) {
   const auth = load("src/lib/auth.ts");
   const google = load("src/lib/google-oauth.ts");
   Object.assign(process.env, {
-    SESSION_SECRET: "isolated-postgres-login-test-secret-at-least-32-characters",
+    SESSION_SECRET: "isolated-sqlite-login-test-secret-at-least-32-characters",
     GOOGLE_CLIENT_ID: "test.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "test-only",
   });
   delete process.env.GOOGLE_REDIRECT_URI;
   const originalFetch = global.fetch;
   try {
-    // Exercise the actual PostgreSQL user/session writes in the OAuth callback.
+    // Exercise the actual SQLite user/session writes in the OAuth callback.
     const flow = google.newGoogleFlow("/", "");
     global.fetch = async url => new Response(JSON.stringify(String(url).includes("/token")
       ? { access_token: "mock-google-token" }
-      : { sub: "postgres-google-test", email: "postgres-login-test@gmail.com", email_verified: true, name: "Test Host" }));
+      : { sub: "sqlite-google-test", email: "sqlite-login-test@gmail.com", email_verified: true, name: "Test Host" }));
     const callback = load("src/lib/routes/auth/google/callback/route.ts");
     const request = () => new NextRequest(`https://memorica.example/api/auth/google/callback?code=test&state=${flow.flow.state}`, {
       headers: { Cookie: `${google.GOOGLE_FLOW_COOKIE}=${flow.cookie}` },
@@ -62,7 +52,7 @@ function load(file) {
     assert(sessionCookie);
     assert(!sessionCookie.includes("."), "New sessions are opaque, not user-data backups");
     const user = await auth.getAuthenticatedUserFromCookies();
-    assert.equal(user.email, "postgres-login-test@gmail.com");
+    assert.equal(user.email, "sqlite-login-test@gmail.com");
     const stored = await prisma.session.findFirst();
     assert.equal(stored.tokenHash, auth.hashToken(sessionCookie));
     assert.notEqual(stored.tokenHash, sessionCookie);
@@ -79,7 +69,7 @@ function load(file) {
     await prisma.session.updateMany({ where: { tokenHash: auth.hashToken(sessionCookie) }, data: { expiresAt: new Date(0) } });
     assert.equal(await auth.getAuthenticatedUserFromCookies(), null);
     assert.equal(await prisma.session.count({ where: { tokenHash: auth.hashToken(sessionCookie) } }), 0);
-    console.log("PASS: PostgreSQL migrations, real Google account/session writes with mocked Google responses, migration re-run, stable account, logout and expiry.");
+    console.log("PASS: SQLite migrations, real Google account/session writes with mocked Google responses, schema sync re-run, stable account, logout and expiry.");
   } finally {
     global.fetch = originalFetch;
     await prisma.$disconnect();

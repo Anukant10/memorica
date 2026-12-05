@@ -1,3 +1,5 @@
+> Archived configuration: PostgreSQL was reverted to temporary SQLite at the user’s request on December 5, 2026. These commands are no longer active. See [SQLite deployment](sqlite-deployment.md).
+
 # PostgreSQL deployment
 
 Memorica now uses PostgreSQL for development and production. The previous SQLite

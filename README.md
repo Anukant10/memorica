@@ -1,6 +1,6 @@
 # Wedding Memories
 
-Production web application for **Wedding Invitations & Live Guest Updates** built with **Next.js 14 (App Router)**, **Prisma ORM**, **PostgreSQL**, and **Tailwind CSS**.
+Production web application for **Wedding Invitations & Live Guest Updates** built with **Next.js 14 (App Router)**, **Prisma ORM**, **SQLite**, and **Tailwind CSS**.
 
 ## Setup & Running
 
@@ -9,10 +9,10 @@ Production web application for **Wedding Invitations & Live Guest Updates** buil
    npm install 
    ```
 
-2. **Configure PostgreSQL and apply database migrations:**
+2. **Initialize the local SQLite database:**
    ```bash
-   # Set DATABASE_URL in your private .env first (see .env.example).
-   npm run db:migrate
+   # Set DATABASE_URL="file:./dev.db" in your private .env (see .env.example).
+   npm run db:push
    ```
 
 3. **Start the development server:**
@@ -26,7 +26,7 @@ Production web application for **Wedding Invitations & Live Guest Updates** buil
    npm start
    ```
 
-Production builds run `prisma generate`, apply committed migrations with `prisma migrate deploy`, and then build Next.js. See [PostgreSQL deployment](docs/postgresql-deployment.md) for a new Vercel project and isolated integration tests.
+Production builds generate a clean SQLite template with all application tables before building Next.js. Vercel copies that template to temporary instance storage. See [SQLite deployment](docs/sqlite-deployment.md) for its storage limitations.
 
 ## Database Schema (`prisma/schema.prisma`)
 

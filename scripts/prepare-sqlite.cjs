@@ -15,6 +15,8 @@ function prepareSqlite(output = path.resolve("prisma/runtime.db")) {
     });
     fs.mkdirSync(path.dirname(output), { recursive: true });
     fs.copyFileSync(database, staging);
+    // This template contains schema only and must be readable after packaging.
+    fs.chmodSync(staging, 0o644);
     fs.renameSync(staging, output);
     console.log("Prepared an empty SQLite database with all application tables.");
   } finally {

@@ -7,7 +7,10 @@ export function sqliteDatabaseUrl(env: NodeJS.ProcessEnv = process.env, root = p
   const database = path.join(temporaryDirectory, "memorica-runtime.db");
   if (!fs.existsSync(database)) {
     if (!fs.existsSync(template)) throw new Error("The SQLite deployment template is missing. Build with npm run build.");
-    try { fs.copyFileSync(template, database, fs.constants.COPYFILE_EXCL); }
+    try {
+      fs.copyFileSync(template, database, fs.constants.COPYFILE_EXCL);
+      fs.chmodSync(database, 0o600);
+    }
     catch (error) {
       if (!error || typeof error !== "object" || !("code" in error) || error.code !== "EEXIST") throw error;
     }
